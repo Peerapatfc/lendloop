@@ -79,7 +79,7 @@ The approve-loan webhook is optional: Convex runs in the cloud and cannot reach 
 
 ```bash
 npm test                  # authorization, HMAC and idempotency tests (convex-test + vitest)
-npm run lint && npx tsc --noEmit
+npm run lint && npx next typegen && npx tsc --noEmit
 ```
 
 ## Security and data-minimisation decisions
