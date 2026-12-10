@@ -1,6 +1,6 @@
 services:
   n8n:
-    image: n8nio/n8n:latest   # pin a version tag for anything beyond local dev
+    image: n8nio/n8n:3.5.4   # pinned: the workflows were tested on this version
     ports:
       - "5678:5678"
     environment:
