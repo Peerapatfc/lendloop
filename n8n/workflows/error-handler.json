@@ -1,0 +1,44 @@
+{
+  "name": "LendLoop - error handler",
+  "nodes": [
+    {
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "name": "Log failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "console.error('[workflow failed] ' + $json.workflow.name + ' at ' + $json.execution.lastNodeExecuted + ': ' + $json.execution.error.message);\nreturn { json: { workflow: $json.workflow.name, node: $json.execution.lastNodeExecuted, message: $json.execution.error.message } };"
+      }
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Log failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

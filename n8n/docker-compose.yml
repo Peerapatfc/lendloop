@@ -1,0 +1,17 @@
+services:
+  n8n:
+    image: n8nio/n8n:latest   # pin a version tag for anything beyond local dev
+    ports:
+      - "5678:5678"
+    environment:
+      - N8N_SHARED_SECRET=${N8N_SHARED_SECRET}
+      - CONVEX_SITE_URL=${CONVEX_SITE_URL}
+      - GENERIC_TIMEZONE=${GENERIC_TIMEZONE:-UTC}
+      - TZ=${GENERIC_TIMEZONE:-UTC}
+      # Code nodes need crypto (HMAC) and to read the two variables above.
+      - NODE_FUNCTION_ALLOW_BUILTIN=crypto
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+    volumes:
+      - n8n_data:/home/node/.n8n
+volumes:
+  n8n_data:
