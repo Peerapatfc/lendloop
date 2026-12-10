@@ -14,9 +14,7 @@
         "httpMethod": "POST",
         "path": "lendloop-loan-approved",
         "responseMode": "responseNode",
-        "options": {
-          "rawBody": true
-        }
+        "options": {}
       }
     },
     {
@@ -28,8 +26,8 @@
         0
       ],
       "parameters": {
-        "mode": "runOnceForEachItem",
-        "jsCode": "const crypto = require('crypto');\nconst h = $json.headers || {};\nconst raw = Buffer.from($binary.data.data, 'base64').toString('utf8');\nconst ts = h['x-lendloop-timestamp'];\nconst sig = h['x-lendloop-signature'];\nlet valid = false;\nif (ts && sig && Math.abs(Date.now() - Number(ts)) <= 5 * 60 * 1000) {\n  const expected = crypto.createHmac('sha256', $env.N8N_SHARED_SECRET).update(ts + '.' + raw).digest('hex');\n  const a = Buffer.from(expected), b = Buffer.from(String(sig));\n  valid = a.length === b.length && crypto.timingSafeEqual(a, b);\n}\nreturn { json: { valid, event: valid ? JSON.parse(raw) : null } };"
+        "mode": "runOnceForAllItems",
+        "jsCode": "const crypto = require('crypto');\nconst item = $input.first();\nconst h = item.json.headers || {};\n// n8n parses the JSON body; re-serialising keeps key order, so it matches the\n// compact JSON.stringify(payload) that Convex signed.\nconst raw = JSON.stringify(item.json.body);\nconst ts = h['x-lendloop-timestamp'];\nconst sig = h['x-lendloop-signature'];\nlet valid = false;\nif (ts && sig && Math.abs(Date.now() - Number(ts)) <= 5 * 60 * 1000) {\n  const expected = crypto.createHmac('sha256', $env.N8N_SHARED_SECRET).update(ts + '.' + raw).digest('hex');\n  const a = Buffer.from(expected), b = Buffer.from(String(sig));\n  valid = a.length === b.length && crypto.timingSafeEqual(a, b);\n}\nreturn [{ json: { valid, event: valid ? item.json.body : null } }];"
       }
     },
     {

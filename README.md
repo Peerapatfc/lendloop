@@ -73,7 +73,7 @@ cd n8n && docker compose up -d      # http://localhost:5678
 
 In the n8n UI create the owner account, then **Import from file** the three files in [n8n/workflows/](n8n/workflows). Open the two non-error workflows → Settings → set **Error workflow** to "LendLoop - error handler". Use **Execute workflow** on the daily workflow to test; publish it to enable the 09:00 schedule.
 
-The approve-loan webhook is optional: Convex runs in the cloud and cannot reach `localhost`. To try it, expose n8n with a tunnel and run `npx convex env set N8N_WEBHOOK_URL https://<tunnel>/webhook/lendloop-loan-approved`. Unset = approvals simply skip the notification.
+The approve-loan webhook is optional: Convex runs in the cloud and cannot reach `localhost`. To try it, expose n8n with a tunnel and run `npx convex env set N8N_WEBHOOK_URL https://<tunnel>/webhook/lendloop-loan-approved`. Unset = approvals simply skip the notification. Tested end to end with a Cloudflare quick tunnel (`cloudflared tunnel --url http://localhost:5678`): Convex sent a signed `loan.approved` event and n8n accepted it; unsigned, tampered and stale requests get 401. Import each workflow once (the CLI creates a new copy on every import), then publish it.
 
 ### Tests
 
