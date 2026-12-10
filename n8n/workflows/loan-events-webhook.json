@@ -1,5 +1,5 @@
 {
-  "name": "LendLoop - loan approved webhook",
+  "name": "LendLoop - loan events webhook",
   "nodes": [
     {
       "name": "Webhook",
@@ -9,10 +9,10 @@
         0,
         0
       ],
-      "webhookId": "lendloop-loan-approved",
+      "webhookId": "lendloop-loan-events",
       "parameters": {
         "httpMethod": "POST",
-        "path": "lendloop-loan-approved",
+        "path": "lendloop-loan-events",
         "responseMode": "responseNode",
         "options": {}
       }
@@ -62,7 +62,7 @@
       }
     },
     {
-      "name": "Notify owner (mock)",
+      "name": "Notify recipient (mock)",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
@@ -71,7 +71,7 @@
       ],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const e = $json.event;\nconsole.log('[loan.approved] ' + e.borrowerName + ' will borrow \"' + e.toolName + '\" ' + e.startDate + ' to ' + e.endDate);\nreturn { json: { ok: true } };"
+        "jsCode": "const e = $json.event;\nconst msg = {\n  'loan.requested': e.borrowerName + ' asked to borrow \"' + e.toolName + '\" ' + e.startDate + ' to ' + e.endDate,\n  'loan.approved': 'Your request for \"' + e.toolName + '\" was approved (' + e.startDate + ' to ' + e.endDate + ')',\n  'loan.declined': 'Your request for \"' + e.toolName + '\" was declined',\n  'loan.cancelled': e.borrowerName + ' withdrew the request for \"' + e.toolName + '\"',\n  'loan.returned': '\"' + e.toolName + '\" was marked as returned. Thanks!',\n}[e.event] || ('unhandled event ' + e.event);\n// mock delivery: a real flow would email / Slack the recipient here\nconsole.log('[' + e.event + '] to ' + e.notify + ' (' + e.recipientName + '): ' + msg);\nreturn { json: { ok: true } };"
       }
     },
     {
@@ -134,7 +134,7 @@
       "main": [
         [
           {
-            "node": "Notify owner (mock)",
+            "node": "Notify recipient (mock)",
             "type": "main",
             "index": 0
           }
@@ -148,7 +148,7 @@
         ]
       ]
     },
-    "Notify owner (mock)": {
+    "Notify recipient (mock)": {
       "main": [
         [
           {

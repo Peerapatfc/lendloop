@@ -235,6 +235,36 @@ describe("loans: access control", () => {
     expect(loan?.status).toBe("returned");
   });
 
+  test("every loan transition queues exactly one n8n event", async () => {
+    const { t, asAlice, asBob, toolId } = await withTool();
+    const events = async () =>
+      (
+        await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect())
+      ).map((f) => (f.args[0] as { event: string }).event);
+    const mk = (a: number) =>
+      asBob.mutation(api.loans.request, {
+        toolId,
+        startDate: daysFromNow(a),
+        endDate: daysFromNow(a + 1),
+      });
+    const l1 = await mk(1);
+    await asAlice.mutation(api.loans.respond, { loanId: l1, approve: true });
+    await asAlice.mutation(api.loans.markReturned, { loanId: l1 });
+    const l2 = await mk(5);
+    await asAlice.mutation(api.loans.respond, { loanId: l2, approve: false });
+    const l3 = await mk(9);
+    await asBob.mutation(api.loans.cancel, { loanId: l3 });
+    expect((await events()).sort()).toEqual([
+      "loan.approved",
+      "loan.cancelled",
+      "loan.declined",
+      "loan.requested",
+      "loan.requested",
+      "loan.requested",
+      "loan.returned",
+    ]);
+  });
+
   test("a decided request cannot be decided again", async () => {
     const { asAlice, asBob, toolId } = await withTool();
     const loanId = await asBob.mutation(api.loans.request, {

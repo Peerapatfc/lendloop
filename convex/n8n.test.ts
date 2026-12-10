@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { internal } from "./_generated/api";
 import { sign, verify } from "./lib/hmac";
 import { todayUtc } from "./lib/dates";
@@ -140,5 +140,82 @@ describe("n8n write-back", () => {
         status: "sent",
       }),
     ).rejects.toThrow();
+  });
+});
+
+describe("n8n event delivery", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  test("payload goes to the right person and holds only minimal fields", async () => {
+    const t = convexTest(schema, modules);
+    const loanId = await seedLoan(t, "2020-01-02", "requested");
+    const get = (event: "loan.requested" | "loan.approved") =>
+      t.query(internal.n8n.eventPayload, { loanId, event });
+    const asked = await get("loan.requested");
+    expect(asked?.notify).toBe("owner");
+    expect(asked?.recipientName).toBe("Olive");
+    const decided = await get("loan.approved");
+    expect(decided?.notify).toBe("borrower");
+    expect(decided?.recipientName).toBe("Ben");
+    expect(Object.keys(decided ?? {}).sort()).toEqual([
+      "borrowerName",
+      "endDate",
+      "event",
+      "eventId",
+      "loanId",
+      "notify",
+      "recipientName",
+      "startDate",
+      "toolName",
+    ]);
+  });
+
+  async function runNotify(attempt: number, fetchImpl: () => Promise<unknown>) {
+    vi.stubEnv("N8N_WEBHOOK_URL", "https://n8n.test/webhook/x");
+    vi.stubEnv("N8N_SHARED_SECRET", "s3cret");
+    vi.stubGlobal("fetch", vi.fn(fetchImpl));
+    const t = convexTest(schema, modules);
+    const loanId = await seedLoan(t, "2020-01-02");
+    await t.action(internal.n8n.notify, {
+      loanId,
+      event: "loan.approved",
+      attempt,
+    });
+    const scheduled = await t.run((ctx) =>
+      ctx.db.system.query("_scheduled_functions").collect(),
+    );
+    return scheduled.map((f) => (f.args[0] as { attempt?: number }).attempt);
+  }
+
+  test("a successful delivery schedules no retry", async () => {
+    expect(await runNotify(0, async () => ({ ok: true, status: 200 }))).toEqual(
+      [],
+    );
+  });
+
+  test("an HTTP error schedules the next attempt", async () => {
+    expect(await runNotify(0, async () => ({ ok: false, status: 502 }))).toEqual(
+      [1],
+    );
+  });
+
+  test("a network error also schedules a retry", async () => {
+    expect(
+      await runNotify(2, async () => {
+        throw new Error("ECONNREFUSED");
+      }),
+    ).toEqual([3]);
+  });
+
+  test("after the last attempt it gives up loudly instead of retrying", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await runNotify(4, async () => ({ ok: false, status: 500 }))).toEqual(
+      [],
+    );
+    expect(spy.mock.calls.flat().join(" ")).toContain("GAVE UP");
+    spy.mockRestore();
   });
 });

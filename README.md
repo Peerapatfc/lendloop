@@ -11,22 +11,23 @@ A neighbourhood tool-lending app. Neighbours list tools, others request to borro
 - Owners manage listings, approve/decline requests, mark tools returned.
 - Roles `admin` / `user`, enforced inside Convex functions.
 - Daily overdue reminders via n8n, written back idempotently. The UI shows e.g. "Reminder sent 2 days ago".
-- Signed (HMAC) webhook from Convex to n8n when a loan is approved.
+- Signed (HMAC) webhook from Convex to n8n on every loan change, with retries.
 
 ## Architecture
 
 ```
 Browser ── Clerk (login) ──► Next.js ──(Clerk JWT)──► Convex queries/mutations
                                                          │  ▲
-                                         approve loan    │  │ POST /n8n/overdue
+                                         loan events      │  │ POST /n8n/overdue
                                          (signed event)  ▼  │ POST /n8n/reminders
                                                        n8n (Docker)   (both HMAC-signed)
                                                        ├─ daily overdue reminders
-                                                       ├─ loan approved webhook
+                                                       ├─ loan events webhook
                                                        └─ error handler
 ```
 
 - **Authorization lives in Convex**, not the UI. Every function calls `requireUser` / `requireAdmin` / `requireToolOwner` ([convex/lib/auth.ts](convex/lib/auth.ts)). The role is read from the `users` table, never from the client or the JWT.
+- **Convex pushes events, with retries.** Every loan transition (requested, approved, declined, cancelled, returned) queues one signed `loan.*` event to the n8n webhook, which tells the owner or the borrower as appropriate (mock notification). A failed delivery (network error or non-2xx) is retried by the Convex scheduler after 10s, 1m, 5m and 30m, each attempt freshly signed; after the last one it logs `GAVE UP` so the failure is visible ([convex/n8n.ts](convex/n8n.ts)).
 - **n8n pulls, then writes back.** At 09:00 n8n asks Convex for overdue loans, sends a (mock) reminder per loan, and records it. Idempotency key = `loanId:YYYY-MM-DD`, so retries and re-runs never double-record ([convex/n8n.ts](convex/n8n.ts)).
 - **HMAC-SHA256** over `timestamp.body`, headers `x-lendloop-timestamp` and `x-lendloop-signature`, 5-minute window ([convex/lib/hmac.ts](convex/lib/hmac.ts)). Same scheme in both directions.
 
@@ -73,7 +74,7 @@ cd n8n && docker compose up -d      # http://localhost:5678
 
 In the n8n UI create the owner account, then **Import from file** the three files in [n8n/workflows/](n8n/workflows). Open the two non-error workflows → Settings → set **Error workflow** to "LendLoop - error handler". **Publish the error handler too**: n8n refuses to run an unpublished error workflow, so failures would pass silently. Use **Execute workflow** on the daily workflow to test; publish it to enable the 09:00 schedule.
 
-The approve-loan webhook is optional: Convex runs in the cloud and cannot reach `localhost`. To try it, expose n8n with a tunnel and run `npx convex env set N8N_WEBHOOK_URL https://<tunnel>/webhook/lendloop-loan-approved`. Unset = approvals simply skip the notification. Tested end to end with a Cloudflare quick tunnel (`cloudflared tunnel --url http://localhost:5678`): Convex sent a signed `loan.approved` event and n8n accepted it; unsigned, tampered and stale requests get 401. Import each workflow once (the CLI creates a new copy on every import), then publish it.
+The loan-events webhook is optional: Convex runs in the cloud and cannot reach `localhost`. To try it, expose n8n with a tunnel and run `npx convex env set N8N_WEBHOOK_URL https://<tunnel>/webhook/lendloop-loan-events`. Unset = loan changes simply skip the notification. Tested end to end with a Cloudflare quick tunnel (`cloudflared tunnel --url http://localhost:5678`): Convex sent a signed `loan.approved` event and n8n accepted it; unsigned, tampered and stale requests get 401. Import each workflow once (the CLI creates a new copy on every import), then publish it.
 
 ### Tests
 
@@ -93,7 +94,7 @@ npm run lint && npx next typegen && npx tsc --noEmit
 
 ## What would change for production
 
-- **n8n:** pin an image version, run with a persistent database (Postgres) and queue mode if load grows, put it behind HTTPS and SSO, restrict the webhook path by network or IP allow-list, and rotate `N8N_SHARED_SECRET` (support two active secrets during rotation). Replace the mock "send" nodes with real email/SMS and move credentials into n8n credentials.
+- **n8n:** keep the image pinned (done: 3.5.4) and upgrade deliberately, run with a persistent database (Postgres) and queue mode if load grows, put it behind HTTPS and SSO, restrict the webhook path by network or IP allow-list, and rotate `N8N_SHARED_SECRET` (support two active secrets during rotation). Replace the mock "send" nodes with real email/SMS and move credentials into n8n credentials.
 - **Reminders:** per-user notification preferences and consent, a cap on reminders per loan, timezone-aware due dates (dates are currently UTC `YYYY-MM-DD`).
 - **Convex:** separate dev/prod deployments with CI deploys, pagination instead of `take(100)` lists, rate limiting on `loans.request`, audit log of approvals, and a scheduled cleanup of old reminders. A Convex cron could replace n8n for this simple job; n8n is kept here as the requested orchestration layer.
 - **Clerk:** production instance and custom domain, enforce MFA for admins, webhook sync for user deletion (GDPR erase), and a real admin UI for granting Trusted Lender and roles.

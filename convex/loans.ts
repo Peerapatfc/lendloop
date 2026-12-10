@@ -90,7 +90,7 @@ export const request = mutation({
     ) {
       throw new ConvexError("ALREADY_REQUESTED");
     }
-    return await ctx.db.insert("loans", {
+    const loanId = await ctx.db.insert("loans", {
       toolId: tool._id,
       borrowerId: user._id, // the caller
       ownerId: tool.ownerId, // copied from the tool, never from the client
@@ -98,6 +98,11 @@ export const request = mutation({
       endDate: args.endDate,
       status: "requested",
     });
+    await ctx.scheduler.runAfter(0, internal.n8n.notify, {
+      loanId,
+      event: "loan.requested",
+    });
+    return loanId;
   },
 });
 
@@ -126,11 +131,10 @@ export const respond = mutation({
     await ctx.db.patch(loan._id, {
       status: args.approve ? "approved" : "declined",
     });
-    if (args.approve) {
-      await ctx.scheduler.runAfter(0, internal.n8n.notifyApproved, {
-        loanId: loan._id,
-      });
-    }
+    await ctx.scheduler.runAfter(0, internal.n8n.notify, {
+      loanId: loan._id,
+      event: args.approve ? "loan.approved" : "loan.declined",
+    });
   },
 });
 
@@ -144,6 +148,10 @@ export const cancel = mutation({
     if (loan.borrowerId !== user._id) throw new ConvexError("FORBIDDEN");
     if (loan.status !== "requested") throw new ConvexError("INVALID_STATE");
     await ctx.db.patch(loan._id, { status: "cancelled" });
+    await ctx.scheduler.runAfter(0, internal.n8n.notify, {
+      loanId: loan._id,
+      event: "loan.cancelled",
+    });
   },
 });
 
@@ -157,6 +165,10 @@ export const markReturned = mutation({
     if (loan.ownerId !== user._id) throw new ConvexError("FORBIDDEN");
     if (loan.status !== "approved") throw new ConvexError("INVALID_STATE");
     await ctx.db.patch(loan._id, { status: "returned" });
+    await ctx.scheduler.runAfter(0, internal.n8n.notify, {
+      loanId: loan._id,
+      event: "loan.returned",
+    });
   },
 });
 
